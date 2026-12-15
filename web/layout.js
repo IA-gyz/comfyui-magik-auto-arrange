@@ -18,7 +18,7 @@ export function arrange(nodes, links, options = {}) {
 function layout(nodes, links, o) {
   const ns = [...nodes], byId = new Map(ns.map(n => [String(n.id), n]));
   if (!ns.length) return new Map();
-  const edges = links.map(l => ({a: byId.get(String(l.origin_id)), b: byId.get(String(l.target_id)), slot: l.target_slot ?? 0})).filter(e => e.a && e.b && e.a !== e.b);
+  const edges = links.map(l => ({a: byId.get(String(l.origin_id)), b: byId.get(String(l.target_id))})).filter(e => e.a && e.b && e.a !== e.b);
   const incoming = new Map(ns.map(n => [n, []])), outgoing = new Map(ns.map(n => [n, []]));
   for (const e of edges) { outgoing.get(e.a).push(e); incoming.get(e.b).push(e); }
   const posOf = n => [Number(n.pos?.[0]) || 0, Number(n.pos?.[1]) || 0];
@@ -41,7 +41,7 @@ function layout(nodes, links, o) {
   };
   // Hub repulsion: extra empty margin around nodes with many distinct neighbours (3 or fewer -> none, 5+ -> full).
   const pad = n => o.hubRepulsion * Math.max(0, Math.min(1, (neighborsOf(n).size - 3) / 2));
-  let result;
+  let result, packed = false;
   // Pack disconnected components: arrange each weakly connected component separately, then tile them side by side.
   if (o.pack) {
     const seen = new Set(), comps = [], adj = new Map(ns.map(n => [n, []]));
@@ -61,6 +61,7 @@ function layout(nodes, links, o) {
         for (const [m, p] of sub) result.set(m, [p[0] - minLeft + cursor, p[1]]);
         cursor += maxRight - minLeft + o.horizontal;
       }
+      packed = true;
     }
   }
   if (!result) {
@@ -102,7 +103,8 @@ function layout(nodes, links, o) {
     for(const h of freeSources){if(!result.has(h))result.set(h,posOf(h));const p=result.get(h);let sy=p[1];for(const s of freeSinks.filter(s=>sourcesOf(s)[0]===h)){result.set(s,[p[0]+size(h)[0]+o.snap,sy]);sy+=size(s)[1]+o.vertical;}}
   }
   // Locked axes keep the original coordinate; collision resolution then uses the other axis.
-  if(lockWx||lockWy) for(const [n,p] of result){if(lockWx)p[0]=origX(n);if(lockWy)p[1]=origY(n);result.set(n,p);}
+  // Skipped when components were packed: tiling happens along the flow axis, so re-applying a locked axis would undo it.
+  if(!packed&&(lockWx||lockWy)) for(const [n,p] of result){if(lockWx)p[0]=origX(n);if(lockWy)p[1]=origY(n);result.set(n,p);}
   // Locked and out-of-scope nodes are obstacles. Heavy nodes are placed first and keep their spot; lighter blocks move around them.
   const locked=n=>!!n.properties?.magikArrangeLocked;
   const obstacles=(o.obstacles||[]).concat(ns.filter(locked));
