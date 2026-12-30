@@ -119,6 +119,31 @@ await extension.setup();
   check('downstream: targets only', [...down].sort().join() === '2,3', JSON.stringify([...down]));
 }
 
+// --- undo/dirty change hooks (regression for V2 P2-1) ---
+// On current frontends the graph's beforeChange/afterChange are dead hooks; the undo
+// tracker listens for canvas emitBeforeChange/emitAfterChange. Apply and the lock
+// toggle must fire both paths, in the order the frontend's own edit paths use:
+// emitBeforeChange, graph.beforeChange, [mutation], graph.afterChange, emitAfterChange.
+{
+  const calls = [];
+  canvas.emitBeforeChange = () => calls.push('emitBeforeChange');
+  canvas.emitAfterChange = () => calls.push('emitAfterChange');
+  graph.beforeChange = () => calls.push('beforeChange');
+  graph.afterChange = () => calls.push('afterChange');
+  const order = 'emitBeforeChange,beforeChange,afterChange,emitAfterChange';
+
+  // lock toggle from the node menu
+  const node = { id: 9, pos: [0, 0], size: [100, 100], properties: {} };
+  canvas.getNodeMenuOptions(node).find(o => o?.content === 'Magik Auto Arrange: lock position').callback();
+  check('lock toggle: change hooks fire in frontend order', calls.join() === order, calls.join());
+  check('lock toggle: property flipped', node.properties.magikArrangeLocked === true);
+
+  // Apply (the dialog opened by runScope('downstream') above is still open)
+  calls.length = 0;
+  activeOverlay.els.get('maa-apply').onclick();
+  check('apply: change hooks fire in frontend order', calls.join() === order, calls.join());
+}
+
 console.log(`extension: ${pass} passed, ${fail} failed`);
 for (const f of failures) console.log('  FAIL: ' + f);
 if (fail) process.exitCode = 1;

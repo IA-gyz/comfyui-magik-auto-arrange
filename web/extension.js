@@ -6,6 +6,8 @@ const allNodes = g => g?._nodes || [];
 const selected = () => Object.values(app.canvas?.selected_nodes || {});
 const linkList = g => Object.values(g?.links || {}).filter(Boolean);
 const redraw = () => app.canvas?.setDirty?.(true, true);
+// On current frontends the graph's beforeChange/afterChange are dead hooks: undo snapshots and the dirty flag come from the canvas emitBeforeChange/emitAfterChange events. Fire both paths; older frontends simply ignore the emit side.
+const commitChange=(g,fn)=>{const c=app.canvas;c?.emitBeforeChange?.();g?.beforeChange?.();try{fn();}finally{g?.afterChange?.();c?.emitAfterChange?.();}};
 function groupNodes(g, group) {
   const b=group?._bounding || group?.bounding; if(!b) return [];
   return allNodes(g).filter(n => n.pos[0]>=b[0] && n.pos[1]>=b[1] && n.pos[0]+n.size[0]<=b[0]+b[2] && n.pos[1]+n.size[1]<=b[1]+b[3]);
@@ -55,7 +57,7 @@ function show(scope, g=getGraph()) {
  bubbles();
  $('preview').onclick=()=>live();
  $('cancel').onclick=()=>close(false);
- $('apply').onclick=()=>{const positions=calculate(); restore();g.beforeChange?.(); move(positions);g.afterChange?.(); localStorage.setItem('magik.autoArrange.settings',JSON.stringify(opts())); close(true);};
+ $('apply').onclick=()=>{const positions=calculate(); restore();commitChange(g,()=>move(positions)); localStorage.setItem('magik.autoArrange.settings',JSON.stringify(opts())); close(true);};
  overlay.addEventListener('keydown',e=>{if(e.key==='Escape')close(false);});
 }
 function addOptions(options, entries){ if(!Array.isArray(options))return options; options.push(null,...entries); return options; }
@@ -67,7 +69,7 @@ app.registerExtension({name:'Magik.AutoArrange', async setup(){
  const oldCanvas=canvas.getCanvasMenuOptions;
  if(oldCanvas) canvas.getCanvasMenuOptions=function(...args){patchGroupMenus();const opts=oldCanvas.apply(this,args);return addOptions(opts,[{content:'Magik Auto Arrange: entire workflow',callback:()=>show(allNodes(getGraph()))},{content:'Magik Auto Arrange: selected nodes',callback:()=>show(selected())}]);};
  const oldNode=canvas.getNodeMenuOptions;
- if(oldNode) canvas.getNodeMenuOptions=function(node,...args){const opts=oldNode.call(this,node,...args);return addOptions(opts,[{content:'Magik Auto Arrange: upstream',callback:()=>show(reachable(getGraph(),node,'up'))},{content:'Magik Auto Arrange: downstream',callback:()=>show(reachable(getGraph(),node,'down'))},{content:node.properties?.magikArrangeLocked?'Magik Auto Arrange: unlock position':'Magik Auto Arrange: lock position',callback:()=>{const g=getGraph();g.beforeChange?.();node.properties??={};node.properties.magikArrangeLocked=!node.properties.magikArrangeLocked;g.afterChange?.();redraw();}}]);};
+ if(oldNode) canvas.getNodeMenuOptions=function(node,...args){const opts=oldNode.call(this,node,...args);return addOptions(opts,[{content:'Magik Auto Arrange: upstream',callback:()=>show(reachable(getGraph(),node,'up'))},{content:'Magik Auto Arrange: downstream',callback:()=>show(reachable(getGraph(),node,'down'))},{content:node.properties?.magikArrangeLocked?'Magik Auto Arrange: unlock position':'Magik Auto Arrange: lock position',callback:()=>{const g=getGraph();commitChange(g,()=>{node.properties??={};node.properties.magikArrangeLocked=!node.properties.magikArrangeLocked;});redraw();}}]);};
  const oldGroup=canvas.getGroupMenuOptions;
  if(oldGroup) canvas.getGroupMenuOptions=function(group,...args){const opts=oldGroup.call(this,group,...args);return addOptions(opts,[{content:'Magik Auto Arrange: nodes in group',callback:()=>show(groupNodes(getGraph(),group))}]);};
  patchGroupMenus();
