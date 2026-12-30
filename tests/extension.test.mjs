@@ -144,6 +144,37 @@ await extension.setup();
   check('apply: change hooks fire in frontend order', calls.join() === order, calls.join());
 }
 
+// --- selection path regression (P4-2): prefer the live selectionView over the deprecated accessor ---
+{
+  const selNode = { id: 12, pos: [0, 0], size: [100, 100], properties: {} };
+  graph._nodes = [selNode];
+  canvas.selectionView = { selectedNodes: { 12: selNode } };
+  canvas.selected_nodes = { 99: { id: 99, pos: [0, 0], size: [100, 100], properties: {} } }; // would be used if deprecated path won
+  canvas.getCanvasMenuOptions().find(o => o?.content === 'Magik Auto Arrange: selected nodes').callback();
+  lastArrange = null;
+  activeOverlay.els.get('maa-preview').onclick();
+  check('selected: uses selectionView.selectedNodes', lastArrange && lastArrange.scope.length === 1 && lastArrange.scope[0].id === 12,
+    lastArrange && JSON.stringify(lastArrange.scope.map(n => n.id)));
+  activeOverlay.els.get('maa-cancel').onclick();
+  delete canvas.selectionView; delete canvas.selected_nodes;
+}
+
+// --- hostile settings regression (P3-1): valid-JSON null used to crash dialog open ---
+{
+  const realGet = globalThis.localStorage.getItem;
+  let threw = null;
+  try {
+    globalThis.localStorage.getItem = () => 'null';
+    canvas.getNodeMenuOptions({ id: 11, pos: [0, 0], size: [100, 100], properties: {} });
+    graph._nodes = [{ id: 11, pos: [0, 0], size: [100, 100], properties: {} }];
+    canvas.getCanvasMenuOptions().find(o => o?.content === 'Magik Auto Arrange: entire workflow').callback();
+    activeOverlay.els.get('maa-preview').onclick(); // would throw on settings.mode if not normalized
+    activeOverlay.els.get('maa-cancel').onclick();
+  } catch (e) { threw = e; }
+  globalThis.localStorage.getItem = realGet;
+  check('stored "null" settings: dialog opens and previews', !threw, threw && String(threw));
+}
+
 console.log(`extension: ${pass} passed, ${fail} failed`);
 for (const f of failures) console.log('  FAIL: ' + f);
 if (fail) process.exitCode = 1;

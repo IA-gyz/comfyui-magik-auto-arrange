@@ -197,6 +197,25 @@ check('empty', (() => { const r = arrange([], [], {}); return r instanceof Map &
     fuzzFails ? `failures=${fuzzFails} first=${JSON.stringify(firstFail)}` : '');
 }
 
+// --- deep-graph regression (P4-1): recursive Tarjan blew the stack on ~4k-node chains ---
+{
+  const mk = (M, ring) => {
+    const ns = Array.from({ length: M }, (_, i) => N(i, [i * 10, 0]));
+    const ls = [];
+    for (let i = 0; i < M - 1; i++) ls.push(L(ns[i], ns[i + 1]));
+    if (ring) ls.push(L(ns[M - 1], ns[0]));
+    return { ns, ls };
+  };
+  for (const ring of [false, true]) {
+    const { ns, ls } = mk(5000, ring);
+    let res = null, err = null;
+    try { res = arrange(ns, ls, { passes: 0 }); } catch (e) { err = e; }
+    check(`${ring ? 'ring' : 'chain'} 5000: no stack overflow`, !err, err && String(err));
+    check(`${ring ? 'ring' : 'chain'} 5000: all placed & finite`,
+      !!res && res.size === 5000 && [...res.values()].every(p => Number.isFinite(p[0]) && Number.isFinite(p[1])));
+  }
+}
+
 console.log(`layout: ${pass} passed, ${fail} failed`);
 for (const f of failures) console.log('  FAIL: ' + f);
 if (fail) process.exitCode = 1;

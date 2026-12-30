@@ -51,7 +51,7 @@ function layout(nodes, links, o) {
       comps.push(c); }
     if (comps.length > 1) {
       result = new Map();
-      let cursor = Math.min(...ns.map(origX));
+      let cursor = ns.reduce((m, n) => Math.min(m, origX(n)), Infinity);
       for (const c of comps) {
         const inC = new Set(c);
         const subLinks = links.filter(l => inC.has(byId.get(String(l.origin_id))) && inC.has(byId.get(String(l.target_id))));
@@ -67,10 +67,18 @@ function layout(nodes, links, o) {
   if (!result) {
     // Condense strongly connected components so unusual cyclic graphs remain bounded.
     let counter = 0; const idx = new Map(), low = new Map(), stack = [], on = new Set(), components = [];
-    function visit(v) { idx.set(v,counter); low.set(v,counter++); stack.push(v); on.add(v);
-      for (const e of outgoing.get(v)) { const w=e.b; if (free.has(w)) continue; if (!idx.has(w)) { visit(w); low.set(v,Math.min(low.get(v),low.get(w))); } else if(on.has(w)) low.set(v,Math.min(low.get(v),idx.get(w))); }
-      if(low.get(v)===idx.get(v)){const c=[]; let w; do {w=stack.pop();on.delete(w);c.push(w);} while(w!==v);components.push(c);}}
-    main.forEach(n=>{if(!idx.has(n)) visit(n)});
+    // Iterative Tarjan: the recursive form blew the JS call stack on chains of a few thousand nodes.
+    const visitAll = root => { const work = [[root, 0]];
+      while (work.length) { const fr = work[work.length - 1], v = fr[0], es = outgoing.get(v);
+        if (!idx.has(v)) { idx.set(v, counter); low.set(v, counter++); stack.push(v); on.add(v); }
+        let pushed = false;
+        for (; fr[1] < es.length; fr[1]++) { const w = es[fr[1]].b; if (free.has(w)) continue;
+          if (!idx.has(w)) { work.push([w, 0]); pushed = true; break; }
+          if (on.has(w)) low.set(v, Math.min(low.get(v), idx.get(w))); }
+        if (pushed) continue;
+        if (low.get(v) === idx.get(v)) { const c = []; let w; do { w = stack.pop(); on.delete(w); c.push(w); } while (w !== v); components.push(c); }
+        work.pop(); if (work.length) { const pv = work[work.length - 1][0]; low.set(pv, Math.min(low.get(pv), low.get(v))); } } };
+    main.forEach(n=>{if(!idx.has(n)) visitAll(n)});
     const comp = new Map(); components.forEach((c,i)=>c.forEach(n=>comp.set(n,i)));
     const ins=components.map(()=>new Set()), outs=components.map(()=>new Set());
     for(const e of edges){if(free.has(e.a)||free.has(e.b))continue; const a=comp.get(e.a),b=comp.get(e.b); if(a!==b){outs[a].add(b);ins[b].add(a);}}
@@ -87,13 +95,13 @@ function layout(nodes, links, o) {
           let num=0,den=0;for(const x of neighbors){const m=mass(x);num+=m*positions.get(x);den+=m;}
           return (num+mass(n)*positions.get(n))/(den+mass(n));};
         layer.sort((a,b)=>score(a)-score(b)||origY(a)-origY(b));}}
-    const minX=Math.min(...ns.map(origX)), minY=Math.min(...ns.map(origY));
+    const minX=ns.reduce((m,n)=>Math.min(m,origX(n)),Infinity), minY=ns.reduce((m,n)=>Math.min(m,origY(n)),Infinity);
     // Reserve a source column left of each layer and a sink column right of it for free nodes.
     const sourceFor=new Map(main.map(n=>[n,freeSources.filter(h=>targetsOf(h)[0]===n)]));
     const sinkFor=new Map(main.map(n=>[n,freeSinks.filter(s=>sourcesOf(s)[0]===n)]));
-    const maxWidths=layers.map(l=>{const w=l.length?Math.max(...l.map(n=>size(n)[0])):0;return w+(l.length?Math.max(...l.map(pad)):0);});
-    const sourceWidths=layers.map(l=>Math.max(0,...l.flatMap(n=>sourceFor.get(n).map(h=>size(h)[0]+o.snap))));
-    const sinkWidths=layers.map(l=>Math.max(0,...l.flatMap(n=>sinkFor.get(n).map(s=>size(s)[0]+o.snap))));
+    const maxWidths=layers.map(l=>l.reduce((m,n)=>Math.max(m,size(n)[0]),0)+l.reduce((m,n)=>Math.max(m,pad(n)),0));
+    const sourceWidths=layers.map(l=>l.reduce((m,n)=>sourceFor.get(n).reduce((mm,h)=>Math.max(mm,size(h)[0]+o.snap),m),0));
+    const sinkWidths=layers.map(l=>l.reduce((m,n)=>sinkFor.get(n).reduce((mm,s)=>Math.max(mm,size(s)[0]+o.snap),m),0));
     const xs=[], sinkXs=[]; let x=minX;
     layers.forEach((l,i)=>{x+=sourceWidths[i];xs[i]=x;x+=maxWidths[i];sinkXs[i]=x+o.snap;x+=sinkWidths[i]+o.horizontal;});
     result=new Map();
